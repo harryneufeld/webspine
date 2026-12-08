@@ -123,3 +123,9 @@ and monitor exit codes. See [queue operations](queue.md). The existing
 `core/plugins/job-queue/cli.php` commands and separate site-owned `site/bin/`
 scripts remain valid; the legacy queue CLI delegates to the same handlers.
 It now rejects surplus arguments instead of silently ignoring them.
+
+## Upload commands
+
+When the `uploads` plugin is enabled, the CLI offers `uploads:install`,
+`uploads:status`, `uploads:health`, `uploads:prune`, `uploads:list <ref>` and
+`uploads:erase <ref>`. Schedule `uploads:prune` daily; see [uploads](uploads.md).

@@ -5,6 +5,9 @@ declare(strict_types=1);
 return [
     'providers' => ['storage' => 'sqlite', 'mail' => null],
     'plugins' => [],
+    // Multipart uploads: 0 keeps them off. Example: 6291456 for one 5 MB file plus fields.
+    // Keep PHP's post_max_size and upload_max_filesize at least this high (see core/docs/uploads.md).
+    'uploads' => ['max_request_bytes' => 0],
     // Add 'spine-analytics' to plugins, then explicitly run its cli.php install.
     'spine_analytics' => [
         'enabled' => false,

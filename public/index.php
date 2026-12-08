@@ -18,8 +18,8 @@ try {
     if (!$lock || !flock($lock, LOCK_SH)) throw new RuntimeException('Cannot acquire the framework update lock.');
     if (is_file($root . '/storage/update-pending.json')) throw new RuntimeException('Update recovery required.');
     require $root . '/core/bootstrap.php';
-    $request = \Webspine\Request::fromGlobals();
     $app = new \Webspine\App($root);
+    $request = \Webspine\Request::fromGlobals(\Webspine\Request::uploadLimit($app->config));
     $app->send($app->handle($request), $request);
 } catch (\Webspine\HttpError $e) {
     $response = new \Webspine\Response($e->getMessage(), $e->status, ['Content-Type'=>'text/plain; charset=utf-8','Cache-Control'=>'no-store']);

@@ -25,9 +25,9 @@ Query/form parsing follows PHP semantics: bracket notation produces arrays,
 repeated scalar keys keep the last value, and dots/spaces in keys become
 underscores. Always validate types. Limits are 8 KiB of query, 64 KiB of body,
 and at most 100 query/form fields (or PHP's lower `max_input_vars`). Malformed
-input returns 400; oversized query/body returns 414/413. `form()` accepts only
-URL-encoded bodies; `json()` accepts JSON objects with depth at most 16.
-Other media types return 415. Multipart forms and uploads are unsupported.
+input returns 400; oversized query/body returns 414/413. `form()` accepts
+URL-encoded bodies, and multipart bodies when uploads are enabled; `json()`
+accepts JSON objects with depth at most 16. Other media types return 415.
 
 GET and POST may share a path. HEAD follows GET; method mismatches return 405
 with `Allow`. Unknown GET/HEAD/POST paths use the site's 404 page. Assets and
@@ -53,6 +53,34 @@ the [form guard](forms.md); see the optional
 
 See [page paths, slash policies and migration redirects](routing.md) for the
 validated redirect helper, fixed permalink maps, and method-preserving semantics.
+
+## Uploads
+
+Uploads are off by default. `uploads.max_request_bytes` in the configuration
+enables `multipart/form-data` POSTs up to that size (above 64 KiB, at most
+100 MiB); every other body keeps the 64 KiB limit. PHP parses multipart bodies
+itself, so `post_max_size`, `upload_max_filesize` and `max_file_uploads` must
+allow the same size. `form()` then returns the text fields and `files()` the
+files by field name, each a list of `Webspine\UploadedFile`:
+
+```php
+foreach ($request->files()['cv'] ?? [] as $file) {
+    $file->size;        // Bytes.
+    $file->name;        // Client name without directories or controls: display only.
+    $file->mediaType(); // Detected from the content with fileinfo.
+    $file->moveTo($privatePath); // Below storage/, never public/.
+}
+```
+
+A field is either `name="cv"` or a list `name="docs[]"`; deeper names return 400.
+Empty file inputs are left out. A request above the configured limit or
+`post_max_size` returns 413 (PHP would otherwise deliver it empty), one without
+`Content-Length` returns 411, a file above `upload_max_filesize` 413 and a partial
+upload 400. PHP silently drops files beyond `max_file_uploads`, so keep that above
+the number a form allows. Never trust the client name or type; check
+`mediaType()` against an allowlist. PHP deletes temporary files when the
+request ends. For public forms, use the guard's [file rules](forms.md#file-uploads)
+and keep accepted files with the [uploads plugin](uploads.md).
 
 ## After-response hooks
 

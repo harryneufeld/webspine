@@ -45,13 +45,14 @@ people and needs no CSS:
 | `token_ttl` | `1200` | Token lifetime in seconds, 60 to below 1800 |
 | `secure_cookie` | `true` | Set `false` only for local HTTP fixtures |
 | `max_attempts`, `window` | `5`, `600` | POSTs per client per window |
+| `files` | `[]` | Allowed file fields and their rules; see [file uploads](#file-uploads) |
 
 The name selects the session `webspine_<name>` and private files under
 `storage/forms/<name>/`. Each response gets `Cache-Control: no-store`.
 
 ## Order of checks
 
-Malformed requests fail first through `Request::form()` (400, 413, 415). The handler
+Malformed requests fail first through `Request::form()` (400, 411, 413, 415). The handler
 then receives one result:
 
 | `reason` | `status` | When | `fields` | Token |
@@ -60,8 +61,9 @@ then receives one result:
 | `invalid` | 403 | Missing or foreign token, or a cross-site `Sec-Fetch-Site` | empty | new |
 | `replayed` | 303 | This session already completed these exact values with this token | empty | current |
 | `expired` | 403 | The visitor's own token expired | kept | new |
-| `rejected` | 422 | Honeypot filled, unknown key, or non-string value | empty | current |
+| `rejected` | 422 | Honeypot filled, unknown key or file field, or non-string value | empty | current |
 | `toofast` | 422 | Faster than `min_seconds`; one more click succeeds | kept | current |
+| `file` | 422 | A file broke its rule; `fileErrors` names the field and problem | kept | current |
 | `null` | none | All passed (`ok` is true) | trimmed | current |
 
 Input is never redisplayed from a foreign POST, so another site cannot prefill the
@@ -80,6 +82,43 @@ Field rules stay in the plugin. `FormText::safe($value, $multiline)` accepts val
 UTF-8 without control characters; `FormText::units()` counts like HTML `maxlength`.
 Neither needs `mbstring`. Fields are trimmed of whitespace only, so check them with
 `safe()`. A checkbox is true only for the exact value you render, such as `'1'`.
+
+## File uploads
+
+With [uploads enabled](requests.md#uploads), a form can accept files without
+JavaScript. Each entry in `files` names a file field and its rules:
+
+```php
+$guard = new FormGuard($app->root, 'application', [
+    'path' => '/apply',
+    'fields' => ['name', 'email', 'message'],
+    'files' => ['cv' => ['max_bytes' => 5 * 1024 * 1024, 'types' => ['application/pdf'], 'required' => true]],
+]);
+```
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `max_bytes` | required | Largest file, 1 to 104857600 bytes |
+| `types` | required | Allowed media types, compared with the type detected from the content |
+| `required` | `false` | At least one file is needed |
+| `max_count` | `1` | Files per field, 1 to 20; use `name="docs[]"` for more than one |
+
+The form needs `enctype="multipart/form-data"`, and `accept` helps visitors pick the
+right file:
+
+```php
+<form method="post" action="/apply" enctype="multipart/form-data">
+  <input type="file" name="cv" accept="application/pdf,.pdf" required>
+```
+
+When everything passes, `$form->files` holds the accepted `UploadedFile` lists by
+field. Otherwise the result has the reason `file`, keeps the fields and token, and
+`fileErrors` maps each failing field to `missing`, `count`, `empty`, `size` or
+`type`. Visitors must choose the file again; browsers never refill file inputs.
+The replay receipt includes the files' hashes. Files are checked after the token,
+so a rejected file never costs a new token. Keep accepted files with the
+[uploads plugin](uploads.md), and give the request limit some room above the
+largest file for the other fields and multipart headers.
 
 ## More rate limits
 
