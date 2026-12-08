@@ -1,14 +1,15 @@
 <?php
 declare(strict_types=1);
 namespace Webspine\Forms;
-use Webspine\{Files,Request,Response};
+use Webspine\{Files,Request,Response,UploadedFile};
 /** Session, CSRF token, honeypot, whitelist, fill time and rate limit for one public form. */
 final class FormGuard {
     public const TOKEN_FIELD = 'csrf';
     private const SESSION_SECONDS = 1800;
     private const RECEIPT_SECONDS = 600;
     private const RECEIPT_LIMIT = 3;
-    private const OPTIONS = ['path','fields','honeypot','min_seconds','token_ttl','secure_cookie','max_attempts','window'];
+    private const OPTIONS = ['path','fields','honeypot','min_seconds','token_ttl','secure_cookie','max_attempts','window','files'];
+    private const FILE_RULES = ['max_bytes','types','required','max_count'];
     private string $path;
     /** @var list<string> */
     private array $fields;
@@ -18,10 +19,12 @@ final class FormGuard {
     private bool $secureCookie;
     private int $maxAttempts;
     private int $window;
+    /** @var array<string,array{max_bytes:int,types:list<string>,required:bool,max_count:int}> */
+    private array $files;
     public function __construct(private string $root, private string $name, array $options) {
         if (!preg_match('/^[a-z][a-z0-9_]{0,39}$/D', $name)) throw new \InvalidArgumentException('Invalid form name.');
         if (array_diff(array_keys($options), self::OPTIONS)) throw new \InvalidArgumentException('Unknown form guard option.');
-        $options += ['honeypot'=>'website', 'min_seconds'=>0, 'token_ttl'=>1200, 'secure_cookie'=>true, 'max_attempts'=>5, 'window'=>600];
+        $options += ['honeypot'=>'website', 'min_seconds'=>0, 'token_ttl'=>1200, 'secure_cookie'=>true, 'max_attempts'=>5, 'window'=>600, 'files'=>[]];
         $path = $options['path'] ?? null;
         if (!is_string($path) || !preg_match('~^/[A-Za-z0-9/_-]*$~D', $path) || str_contains($path, '//')) throw new \InvalidArgumentException('Configure the form path as a local path.');
         $fields = $options['fields'] ?? null;
@@ -34,6 +37,7 @@ final class FormGuard {
         if (!is_int($options['token_ttl']) || $options['token_ttl'] < 60 || $options['token_ttl'] >= self::SESSION_SECONDS) throw new \InvalidArgumentException('Configure token_ttl from 60 seconds to below the 1800-second session lifetime.');
         if (!is_bool($options['secure_cookie'])) throw new \InvalidArgumentException('Configure secure_cookie as a boolean.');
         if (!is_int($options['max_attempts']) || $options['max_attempts'] < 1 || !is_int($options['window']) || $options['window'] < 1) throw new \InvalidArgumentException('Configure max_attempts and window as positive integers.');
+        $this->files = self::fileRules($options['files'], [$options['honeypot'], ...$fields]);
         $this->path = $path;
         $this->fields = $fields;
         $this->honeypot = $options['honeypot'];
@@ -42,6 +46,24 @@ final class FormGuard {
         $this->secureCookie = $options['secure_cookie'];
         $this->maxAttempts = $options['max_attempts'];
         $this->window = $options['window'];
+    }
+    private static function fileRules(mixed $files, array $taken): array {
+        if (!is_array($files)) throw new \InvalidArgumentException('Configure files as an array of upload rules.');
+        $rules = [];
+        foreach ($files as $key => $rule) {
+            if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{0,39}$/D', $key) || $key === self::TOKEN_FIELD || in_array($key, $taken, true)) throw new \InvalidArgumentException('Invalid or duplicate file field name.');
+            if (!is_array($rule) || array_diff(array_keys($rule), self::FILE_RULES)) throw new \InvalidArgumentException('Unknown file rule for ' . $key . '.');
+            $rule += ['required'=>false, 'max_count'=>1];
+            $max = $rule['max_bytes'] ?? null;
+            if (!is_int($max) || $max < 1 || $max > Request::MAX_UPLOAD_REQUEST) throw new \InvalidArgumentException('Configure max_bytes for ' . $key . ' from 1 to 104857600.');
+            $types = $rule['types'] ?? null;
+            if (!is_array($types) || !$types || !array_is_list($types)) throw new \InvalidArgumentException('Configure the allowed media types for ' . $key . '.');
+            foreach ($types as $type) if (!is_string($type) || !preg_match('~^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$~D', $type)) throw new \InvalidArgumentException('Invalid media type for ' . $key . '.');
+            if (!is_bool($rule['required'])) throw new \InvalidArgumentException('Configure required for ' . $key . ' as a boolean.');
+            if (!is_int($rule['max_count']) || $rule['max_count'] < 1 || $rule['max_count'] > 20) throw new \InvalidArgumentException('Configure max_count for ' . $key . ' from 1 to 20.');
+            $rules[$key] = ['max_bytes'=>$max, 'types'=>$types, 'required'=>$rule['required'], 'max_count'=>$rule['max_count']];
+        }
+        return $rules;
     }
     /** Limiter shared by this form, for per-address or global buckets inside a handler. */
     public function limiter(): RateLimiter { return new RateLimiter($this->root, 'storage/forms/' . $this->name . '/rate.json'); }
@@ -72,7 +94,9 @@ final class FormGuard {
     }
     private function verify(Request $request, array $form): FormResult {
         $fields = [];
-        $clean = !array_diff(array_keys($form), [self::TOKEN_FIELD, $this->honeypot, ...$this->fields]) && ($form[$this->honeypot] ?? '') === '';
+        $uploads = $request->files();
+        $clean = !array_diff(array_keys($form), [self::TOKEN_FIELD, $this->honeypot, ...$this->fields]) && ($form[$this->honeypot] ?? '') === ''
+            && !array_diff(array_keys($uploads), array_keys($this->files));
         foreach ($this->fields as $key) {
             $value = $form[$key] ?? '';
             if (!is_string($value)) { $clean = false; $value = ''; }
@@ -83,7 +107,9 @@ final class FormGuard {
         $receipts = array_filter($_SESSION['form']['receipts'] ?? [], static fn(array $receipt): bool => $receipt['expires'] > time());
         $_SESSION['form']['receipts'] = $receipts;
         $token = $form[self::TOKEN_FIELD] ?? null;
-        $fingerprint = hash('sha256', serialize($fields));
+        $hashes = [];
+        if ($clean) foreach ($uploads as $key => $list) foreach ($list as $file) $hashes[$key][] = $file->sha256();
+        $fingerprint = hash('sha256', serialize($hashes ? [$fields, $hashes] : $fields));
         $receipt = is_string($token) ? ($receipts[hash('sha256', $token)] ?? null) : null;
         if ($clean && $receipt && hash_equals($receipt['fingerprint'], $fingerprint)) {
             // A receipt proves this exact submission already succeeded in this session.
@@ -99,13 +125,37 @@ final class FormGuard {
         }
         if (!$clean) return new FormResult('rejected', [], $token);
         if (time() - ($_SESSION['form']['issued'] ?? 0) < $this->minSeconds) return new FormResult('toofast', $fields, $token);
-        return new FormResult(null, $fields, $token, null, function (string $flash) use ($token, $fingerprint): void {
+        [$files, $errors] = $this->checkFiles($uploads);
+        if ($errors) return new FormResult('file', $fields, $token, fileErrors: $errors);
+        return new FormResult(null, $fields, $token, null, files: $files, completer: function (string $flash) use ($token, $fingerprint): void {
             $receipts = $_SESSION['form']['receipts'] ?? [];
             $receipts[hash('sha256', $token)] = ['expires'=>time() + self::RECEIPT_SECONDS, 'fingerprint'=>$fingerprint, 'flash'=>$flash];
             $_SESSION['form']['receipts'] = array_slice($receipts, -self::RECEIPT_LIMIT, null, true);
             $_SESSION['form']['flash'] = $flash;
             unset($_SESSION['form']['token'], $_SESSION['form']['expires'], $_SESSION['form']['issued']);
         });
+    }
+    /**
+     * @param array<string,list<UploadedFile>> $uploads
+     * @return array{0:array<string,list<UploadedFile>>,1:array<string,string>} Accepted files, or the first error per field.
+     */
+    private function checkFiles(array $uploads): array {
+        $files = []; $errors = [];
+        foreach ($this->files as $key => $rule) {
+            $list = $uploads[$key] ?? [];
+            $error = null;
+            if (!$list) $error = $rule['required'] ? 'missing' : null;
+            elseif (count($list) > $rule['max_count']) $error = 'count';
+            else foreach ($list as $file) {
+                if ($file->size === 0) $error = 'empty';
+                elseif ($file->size > $rule['max_bytes']) $error = 'size';
+                elseif (!in_array($file->mediaType(), $rule['types'], true)) $error = 'type';
+                if ($error !== null) break;
+            }
+            if ($error !== null) $errors[$key] = $error;
+            elseif ($list) $files[$key] = $list;
+        }
+        return [$errors ? [] : $files, $errors];
     }
     /** Current token, renewed when missing or expired. The fill-time clock survives a renewal. */
     private function issue(): string {

@@ -121,6 +121,12 @@ try {
         if(proc_close($p)!==0)throw new RuntimeException($err.$out);
         return str_contains($out,'Form guard tests passed');
     });
+    check('Upload requests, form file rules and the upload store pass in a disposable process', static function()use($source):bool{
+        $p=proc_open([PHP_BINARY,'-c',php_ini_loaded_file()?:'', $source.'/core/tests/uploads.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+        fclose($pipes[0]);$out=stream_get_contents($pipes[1]);$err=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
+        if(proc_close($p)!==0)throw new RuntimeException($err.$out);
+        return str_contains($out,'Upload tests passed');
+    });
     check('Bounded completed-job retention preserves active and failed work in an isolated process', static function()use($source):bool{
         $p=proc_open([PHP_BINARY,'-c',php_ini_loaded_file()?:'', $source.'/core/tests/queue-retention.php'],[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
         fclose($pipes[0]);$out=stream_get_contents($pipes[1]);$err=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
@@ -235,7 +241,7 @@ try {
     $release = Release::package($candidate);
     check('Core release includes bundled providers, tools, tests, and guides', function () use ($release) {
         $z = new ZipArchive(); $z->open($release); $ok = true;
-        foreach (['core/plugins/sqlite/plugin.php','core/plugins/smtp/plugin.php','core/plugins/spine-analytics/plugin.php','core/plugins/spine-analytics/ReportAccess.php','core/plugins/spine-analytics/assets/report.css','core/bin/console.php','core/tests/run.php','core/docs/site.md'] as $file) if ($z->locateName($file) === false) $ok = false;
+        foreach (['core/plugins/sqlite/plugin.php','core/plugins/smtp/plugin.php','core/plugins/spine-analytics/plugin.php','core/plugins/spine-analytics/ReportAccess.php','core/plugins/spine-analytics/assets/report.css','core/plugins/uploads/plugin.php','core/bin/console.php','core/tests/run.php','core/docs/site.md'] as $file) if ($z->locateName($file) === false) $ok = false;
         $z->close(); return $ok;
     });
     $providerFile = file_get_contents($candidate . '/core/plugins/sqlite/plugin.php');

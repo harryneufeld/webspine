@@ -23,6 +23,8 @@ releases.
   validated CRUD, filters, and indexes.
 - **Contact form** - spam-protected, with messages saved to a durable queue
   and delivered to your inbox via SMTP.
+- **File uploads** - size- and type-checked uploads for public forms, kept
+  privately with automatic deletion dates for data protection.
 - **Simple analytics** - aggregate page visits in a private dashboard, without
   tracking individual visitors.
 - **Safe updates** - verified core releases update the framework while your
@@ -174,7 +176,7 @@ remain outside the probe. See [rendering health probes](core/docs/site.md#render
 
 Planned: MariaDB/PostgreSQL adapters and data transfer; separate extension
 updates; signed online updates, potentially operated by AI; content/admin editing,
-authentication, a general form builder, and uploads.
+authentication, and a general form builder.
 
 The starter targets WCAG 2.2 AA and progressively enhanced interaction. A full
 assistive-technology audit is still needed. Future mutation endpoints require

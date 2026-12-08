@@ -77,6 +77,15 @@ Core updates never change site-owned files (`site/`, `config/`, `storage/`,
 existing site, it is listed here, newest first. Apply it on the local copy,
 run the checks, then deploy. Versions without an entry need nothing.
 
+### 0.1.35
+
+- Optional: forms can accept files. Uploads stay off until
+  `'uploads' => ['max_request_bytes' => …]` is added to `config/local.php`; see
+  [requests](requests.md#uploads), the guard's [file rules](forms.md#file-uploads)
+  and the [uploads plugin](uploads.md), which keeps files privately with deletion
+  dates. After enabling the plugin, run `uploads:install`, raise PHP's upload
+  limits on the server and schedule `uploads:prune` daily.
+
 ### 0.1.33
 
 - Recommended: general agent guidance moved to [agents.md](agents.md), which core

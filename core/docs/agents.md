@@ -81,7 +81,7 @@ Building a site: [site](site.md) ·
 [components and assets](site.md#reusable-components) ·
 [design](design.md) · [language](language.md) · [routing](routing.md) ·
 [requests](requests.md) · [forms](forms.md) · [entities](entities.md) ·
-[mail](mail.md) · [queue](queue.md) · [console commands](console.md) ·
+[uploads](uploads.md) · [mail](mail.md) · [queue](queue.md) · [console commands](console.md) ·
 [after-response work](response-lifecycle.md) · [asset caching](assets.md)
 
 Going live: [publishing](publishing.md) · [deployment](deployment.md) ·
